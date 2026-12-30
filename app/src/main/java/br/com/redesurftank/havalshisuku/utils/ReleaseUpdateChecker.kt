@@ -12,7 +12,7 @@ import java.net.URL
 
 object ReleaseUpdateChecker {
     private const val RELEASES_URL =
-            "https://api.github.com/repos/bobaoapae/haval-app-tool-multimidia/releases"
+            "https://api.github.com/repos/rafaeldl/haval-app-tool-multimidia/releases"
 
     suspend fun getAllReleaseInfo(): UpdateCheckResult {
         return withContext(Dispatchers.IO) {
