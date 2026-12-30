@@ -1,3 +1,13 @@
+## 30/12/2026: Instalar Apps usa o catálogo do fork e confere o SHA-256
+
+- `AppCatalog.kt` (novo): endereço e leitura do `apps.json`, agora na branch órfã `catalogo` de `rafaeldl/haval-app-tool-multimidia`. O catálogo anterior (`bobaoapae/haval-impulse-static-files`) estava parado desde 02/09/2025 e tinha 2 links quebrados.
+- `AppInfo` ganha `sha256` opcional (`appSha256` no JSON). Itens sem hash continuam funcionando.
+- `InstallAppsScreen.kt`: o APK do catálogo é conferido antes de entrar no cache; se não bater, é apagado e não chega ao instalador. O card mostra "Download recusado" ou "Falha no download".
+- Itens: NewPipe, Haval Radio, Haval Climate Control, Organic Maps e Aurora Store, todos com hash. Para atualizar um item, mudar juntos `appVersion`, `appLink` e `appSha256` na branch `catalogo`; não precisa de release.
+- Riscos: a F-Droid move versões antigas para o arquivo, então os links de Organic Maps e Aurora podem quebrar depois de algumas versões. O hash não protege contra alteração do próprio `apps.json`.
+- Validação: `./gradlew :app:testDebugUnitTest :app:assembleDebug` passou, com 1380 testes e nenhuma falha (3 novos em `AppCatalogTest`). Links e ícones responderam 200; nenhum APK foi baixado e a tela não foi aberta em aparelho.
+- A confirmar no carro: abrir Instalar Apps, ver os cinco cards e instalar o Haval Radio primeiro.
+
 ## 30/12/2026: Fork rafaeldl adota a preview oficial 1.0.0.94
 
 - Base: `bobaoapae/preview` em 588b8e71. As mudanças antigas do fork foram descartadas.

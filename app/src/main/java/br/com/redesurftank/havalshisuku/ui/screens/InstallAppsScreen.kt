@@ -48,6 +48,7 @@ import br.com.redesurftank.havalshisuku.models.SharedPreferencesKeys
 import br.com.redesurftank.havalshisuku.ui.components.*
 import br.com.redesurftank.havalshisuku.ui.theme.Michroma
 import br.com.redesurftank.havalshisuku.utils.ApkInstallReturn
+import br.com.redesurftank.havalshisuku.utils.AppCatalog
 import br.com.redesurftank.havalshisuku.utils.HomeManifest
 import br.com.redesurftank.havalshisuku.utils.HomeVerifyResult
 import br.com.redesurftank.havalshisuku.utils.ImpulseHomeUpdater
@@ -69,7 +70,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import rikka.shizuku.Shizuku
 
 /** O viewer 3D, distribuido pelo catalogo como qualquer outro app. */
@@ -83,6 +83,7 @@ fun InstallAppsTab() {
     var apps by remember { mutableStateOf(listOf<AppInfo>()) }
     var downloadingApp by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var downloadErrors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val pm = context.packageManager
     var refreshTrigger by remember { mutableIntStateOf(0) }
     val requestPermissionLauncher =
@@ -184,31 +185,12 @@ fun InstallAppsTab() {
     LaunchedEffect(Unit) {
         scope.launch(Dispatchers.IO) {
             try {
-                val url =
-                        URL(
-                                "https://raw.githubusercontent.com/bobaoapae/haval-impulse-static-files/refs/heads/main/apps.json?rnd=${System.currentTimeMillis()}"
-                        )
+                val url = URL("${AppCatalog.URL}?rnd=${System.currentTimeMillis()}")
                 val conn = url.openConnection() as HttpURLConnection
                 if (conn.responseCode == 200) {
                     val reader = BufferedReader(InputStreamReader(conn.inputStream))
                     val jsonString = reader.use { it.readText() }
-                    val jsonArray = JSONArray(jsonString)
-                    val appList = mutableListOf<AppInfo>()
-                    for (i in 0 until jsonArray.length()) {
-                        val obj = jsonArray.getJSONObject(i)
-                        val iconUrl = obj.optString("appIcon", "")
-                        appList.add(
-                                AppInfo(
-                                        obj.getString("appName"),
-                                        obj.getString("appVersion"),
-                                        obj.getString("appPackageName"),
-                                        obj.getString("appLink"),
-                                        if (iconUrl.isNotEmpty() && iconUrl != "null") iconUrl
-                                        else null
-                                )
-                        )
-                    }
-                    apps = appList
+                    apps = AppCatalog.parse(jsonString)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error loading apps", e)
@@ -263,12 +245,13 @@ fun InstallAppsTab() {
 
     fun startDownload(app: AppInfo) {
         downloadingApp = app.packageName
+        downloadErrors = downloadErrors - app.packageName
         downloadProgress = downloadProgress.toMutableMap().apply { put(app.packageName, 0f) }
         scope.launch(Dispatchers.IO) {
             val file = SessionApkCache.apk(context.cacheDir, "${app.packageName}-${app.version}")
             val part = SessionApkCache.partial(file)
             try {
-                if (SessionApkCache.matches(file)) {
+                if (SessionApkCache.matches(file, app.sha256)) {
                     downloadProgress = downloadProgress.toMutableMap().apply { put(app.packageName, 1f) }
                 } else {
                     val url = URL(app.link)
@@ -291,6 +274,14 @@ fun InstallAppsTab() {
                     }
                     output.close()
                     input.close()
+                    // Confere antes de publicar: um APK recusado nunca chega ao cache nem ao instalador.
+                    if (!SessionApkCache.matches(part, app.sha256)) {
+                        downloadErrors =
+                                downloadErrors + (app.packageName to "Download recusado: arquivo não confere")
+                        part.delete()
+                        Log.e(TAG, "SHA-256 mismatch for ${app.packageName}")
+                        return@launch
+                    }
                     if (!SessionApkCache.publish(part, file)) {
                         throw java.io.IOException("Could not store ${app.packageName}")
                     }
@@ -299,6 +290,7 @@ fun InstallAppsTab() {
             } catch (e: Exception) {
                 part.delete()
                 if (!SessionApkCache.matches(file)) file.delete()
+                downloadErrors = downloadErrors + (app.packageName to "Falha no download")
                 Log.e(TAG, "Download failed", e)
             } finally {
                 downloadingApp = null
@@ -1035,6 +1027,15 @@ fun InstallAppsTab() {
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                downloadErrors[app.packageName]?.let { error ->
+                                    Text(
+                                            error,
+                                            fontSize = 11.sp,
+                                            color = Color(0xFFEF5350),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 if (needsUpdate && app.link.isNotEmpty()) {
                                     AppActionButton(
                                             text = "Atualizar",
