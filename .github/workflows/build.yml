@@ -1,14 +1,16 @@
 name: Build and Release APK
 
+# Fork: a versão é informada à mão para ficar igual à oficial (bobaoapae). Push não gera release.
 on:
-  push:
-    branches: [master, preview]
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g., 1.0.0)'
+        description: 'Versão oficial completa (ex.: 1.0.0.94-preview)'
         required: true
-        default: '1.0.0'
+      tag:
+        description: 'Tag da release, se diferente de v<versão>'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -33,43 +35,19 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Get latest version and increment
+      - name: Resolve version
         id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
         run: |
-          git fetch --tags --force
-
-          BRANCH_NAME="${GITHUB_REF_NAME:-${GITHUB_REF##*/}}"
-
-          # Base version: usa input do workflow_dispatch ou extrai da tag mais recente
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            VERSION_BASE="${{ github.event.inputs.version }}"
-          else
-            # Extrair base (major.minor.patch) da tag mais recente
-            LATEST_TAG=$(git tag --list "v*" --sort=-v:refname | head -n1)
-            if [ -n "$LATEST_TAG" ]; then
-              VERSION_BASE=$(echo "$LATEST_TAG" | grep -oP 'v\K\d+\.\d+\.\d+')
-            else
-              VERSION_BASE="1.0.0"
-            fi
-          fi
-
-          # Extrair o maior build number de TODAS as tags (release e preview)
-          LATEST_BUILD=$(git tag --list "v*" | grep -oP 'v\d+\.\d+\.\d+\.\K\d+' | sort -rn | head -1)
-          if [ -z "$LATEST_BUILD" ]; then LATEST_BUILD=-1; fi
-          NEW_BUILD=$((LATEST_BUILD + 1))
-
-          NEW_VERSION_BASE="${VERSION_BASE}.$NEW_BUILD"
-
-          if [ "$BRANCH_NAME" = "preview" ]; then
-            NEW_VERSION="${NEW_VERSION_BASE}-preview"
-          else
-            NEW_VERSION="$NEW_VERSION_BASE"
-          fi
-
-          echo "new_version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
-
-          NEW_VERSION_CODE=$((NEW_BUILD + 1))
-          echo "new_version_code=$NEW_VERSION_CODE" >> "$GITHUB_OUTPUT"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.([0-9]+)(-preview)?$ ]] || { echo "Versão inválida: $VERSION"; exit 1; }
+          CODE=$((10#${BASH_REMATCH[1]} + 1))
+          TAG="${TAG:-v$VERSION}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-preview)?$ ]] || { echo "Tag inválida: $TAG"; exit 1; }
+          echo "new_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "new_version_code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Build with Gradle
         env:
@@ -93,22 +71,15 @@ jobs:
             $EXTRA_GRADLE_ARGS
 
       - name: Create Release
-        run: |
-          BRANCH_NAME="${GITHUB_REF_NAME:-${GITHUB_REF##*/}}"
-          EXTRA_FLAGS=""
-          if [ "$BRANCH_NAME" = "preview" ]; then
-            EXTRA_FLAGS="--prerelease"
-          fi
-
-          gh release create v${{ steps.version.outputs.new_version }} \
-            --title "Release ${{ steps.version.outputs.new_version }}" \
-            --notes "Automated release" \
-            $EXTRA_FLAGS
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload APK to release
+          VERSION: ${{ steps.version.outputs.new_version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release upload v${{ steps.version.outputs.new_version }} app/build/outputs/apk/release/app-release.apk
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FLAG="--latest"
+          if [[ "$TAG" == *-preview ]]; then FLAG="--prerelease"; fi
+          gh release create "$TAG" app/build/outputs/apk/release/app-release.apk \
+            --target "$GITHUB_SHA" \
+            --title "Release $VERSION" \
+            --notes "Versão oficial $VERSION, assinada com a chave deste fork." \
+            "$FLAG"

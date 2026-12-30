@@ -1,3 +1,13 @@
+# 30/12/2026: Fork rafaeldl adota a preview oficial 1.0.0.94
+
+- Base: `bobaoapae/preview` em 588b8e71. As mudanças antigas do fork foram descartadas.
+- `ReleaseUpdateChecker.kt`: o auto-update busca releases em `rafaeldl/haval-app-tool-multimidia`. O APK instalado é assinado com a chave do fork e o Android recusa o oficial por cima.
+- `.github/workflows/build.yml`: release só por disparo manual, com a versão oficial informada. Push não publica mais.
+- Primeira release: tag `v1.0.1.94` com APK 1.0.0.94-preview (versionCode 95), porque o app 1.0.1.9 só oferece números maiores. As próximas usam a tag oficial.
+- Risco: as releases 1.0.1.x fazem o app novo oferecer "Voltar para Estável", que reseta os dados. Ocultá-las depois que o carro atualizar.
+- Validação: `./gradlew :app:testDebugUnitTest :app:assembleRelease` (1377 testes, 0 falhas, 1 ignorado) e `npm run check` em `cluster-widgets`. Não testado no carro.
+- Próximo passo: atualizar pelo app no carro e confirmar versão e início do Shizuku.
+
 # 28/12/2026: VectorGT 1.0.0 (Potência transparente e mais alta com rota) e ar do carro sem deslocamento
 
 - VectorGT: a tela Potência abre com o fundo transparente por padrão; quem já escolheu "Visível" continua com ele. Com o cartão de rota, faixas ou radar, as leituras sobem para logo abaixo do cartão e ficam mais próximas, entre os ícones do carro. A tela Velocidade já tinha como padrão a velocidade no centro/topo com fundo transparente.
